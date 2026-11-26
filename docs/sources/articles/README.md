@@ -1561,3 +1561,55 @@ See also: [x/README.md](../x/README.md) — same 9-link batch (4 threads); [pape
 **What we added:** nothing. EDD is already `skill-eval-gate` (fail-first calibration, `pass^3`, no baseline-only passes, holdout, Phase 3b judge validation) plus `iterative-repair-loop`'s held-out set. Every video fix maps to an existing artifact (`spec-refactor-agent`/`validate-adversarial`, `kiro:verify`, hooks, `claudemd-review` ablation, `cheap-model-delegation`); the video's subagent advice is superseded by the Fable 5.2 doc above. Sponsor segment ignored.
 
 See also: [x/README.md](../x/README.md) and [git/README.md](../git/README.md) — same 8-link batch, 2026-11-12.
+
+---
+
+## Limestone Digital (@LimestoneHQ) — "turn 60 days of agent errors into lint rules, not CLAUDE.md lines"
+**URL:** https://archive.codenewsletter.ai/2122729161999688139
+**Added:** 2026-11-23
+**Source / Author:** Limestone Digital, X post via the codenewsletter archive mirror. **Fetch:** ok, rung 1 on the mirror (rung-5 source); full prompt read.
+
+**What it's about:** Mine agent-authored PRs (by co-author trailer) for reverts, CI failures and fix-PRs on the same files within 14 days; group mistakes seen 2+ times; pick the strongest fix that works (make it impossible → lint/CI check → required test → scoped rule → human judgment); have a fresh judge confirm each check against the cited PRs; list the CLAUDE.md lines each new check retires.
+
+**What we added:**
+- Augmentation: `agents/kiro/evolve-agent.md` Step 2b — git-history source (Claude co-authored commits reverted/fixed within 14 days, groups of 2+), the five-rung fix ladder, a fresh-judge check per proposal, and `Rung` / `Judge` / `Retires` fields on `graduate-to-linter`. Observations were self-reported only; git history is an independent signal. `commands/kiro/evolve.md` updated to match. Stays user-invoked: every proposal is a diff needing approval.
+
+---
+
+## Matt Pocock (@mattpocockuk) — "Prompt of the day": evaluate a technology by building on your hardest problem
+**URL:** https://archive.codenewsletter.ai/2122618527840354327
+**Added:** 2026-11-23
+**Source / Author:** Matt Pocock, X post via the codenewsletter archive mirror. **Fetch:** ok, rung 1 on the mirror (paraphrase, all six steps and criteria present).
+
+**What it's about:** To judge a technology (example: XState v6 beta), have an agent apply it to the hardest real problem in your app as a PoC in a draft PR, verify it, then grade it: API size (smaller is better for agents), type safety, testability, added complexity, docs, deployment changes.
+
+**What we added:**
+- Augmentation: `skills/dependency-upgrade/SKILL.md` section 0 "Evaluating a new dependency" — PoC on the hardest real problem as a draft PR, verify, then a 7-criterion grade including agent readiness (from Tomlinson, below). Description rewritten to fire on adoption decisions (also brought it under 200 chars). `skill-eval-gate` PASS on `claude-sonnet-5-5`, 4 scenarios: S1 (Hono) and holdout S4 (Temporal) Opus baseline FAIL → treatment 3/3; S2b (zod vs valibot) baseline FAIL → 3/3; S3 negative (lodash CVE patch) 3/3 no over-trigger. S2 (tRPC) discarded, Opus baseline passed it. Phase 1c compression regression on "draft PR" fixed on the second pin (ERRORS.md 2026-11-23).
+
+See also: Tomlinson entry below — same batch.
+
+---
+
+## Jacob Tomlinson — "Foundation Software"
+**URL:** https://jacobtomlinson.dev/posts/2026/foundation-software/
+**Added:** 2026-11-23
+**Source / Author:** Jacob Tomlinson, 2026-11-18. **Fetch:** ok, rung 1.
+
+**What it's about:** Agents make personal forks of OSS tools cheap to maintain (a recurring rebase job), so he picks "foundation software" to build on: projects with a good `AGENTS.md`, test/verify skills, a modular layout and ADRs.
+
+**What we added:**
+- Augmentation: the "Agent readiness" criterion in `skills/dependency-upgrade/SKILL.md` section 0 (see Pocock entry above). Fork-rebase routine rejected — no forks are maintained here.
+
+---
+
+## Edgee — "Switching LLMs mid-conversation is a ski-rental problem"
+**URL:** https://www.edgee.ai/blog/posts/switching-llms-mid-conversation-is-a-ski-rental-problem
+**Added:** 2026-11-23
+**Source / Author:** Edgee, 2026-11-10. **Fetch:** ok, rung 1.
+
+**What it's about:** Every model switch discards the prompt cache, so switching is a rent-or-buy decision: upgrade at once; downgrade only once accumulated savings A ≥ λ·B (B = cold cache rewrite, λ=1.5); never switch inside a turn; switching is free after cache expiry or compaction.
+
+**What we added:**
+- Spec amendment (proposed, pending approval): `specs/model-router/` R1.6 note, R1.10–R1.11, design Key Decision 6, tasks 15.1–15.4 — keep every tool-loop continuation on the model its turn's first call used, via an in-memory, TTL-bounded turn table keyed on `sha256(system + messages[0])` + last-user-text index. Measured first on the live ledger (2026-11-12..23, 6,643 rows): tool-loop calls right after a down-routed call wrote a mean 19,112 cache-creation tokens vs 4,160 elsewhere (≈6.0M excess); down-routed calls themselves wrote 24.2M. Rent-or-buy between turns deferred to task 15.4's re-measurement. No code changed until the amendment is approved.
+
+Batch note (2026-11-23, 21 links): the other 17 produced nothing — Vercel eve, FrontierHarness Eval v1.1, OpenAI GPT-6.2 injection section (optional one-liner declined), yocontra/pulsar, Anthropic context engineering, YouTube `_jVO4C4s4Pk` and `jVBlkOF8sHk`, both Superhuman prompts, thmslj, LangChain proactive agents, ZDNET (partial: zdnet.com and web.archive.org blocked for WebFetch, Yahoo copy 403, secondhand recap only), YK Sugi, ScienceAlert, Strands Decider, Hamel decision-model evals, Kwasniewski CI post (partial; fxtwitter not tried).

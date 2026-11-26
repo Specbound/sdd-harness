@@ -154,7 +154,18 @@ Scan for patterns that can be graduated from probabilistic (markdown) to determi
    - Glob for linter configs (`.eslintrc.*`, `eslint.config.*`, `pyproject.toml`, `ruff.toml`, `clippy.toml`, `.golangci.yml`)
    - Read config to check existing rules
 
-For each enforceable pattern not already graduated or enforced, create a `graduate-to-linter` proposal.
+5. **Mine git history for agent mistakes**: observations are self-reported, so add an independent source. List commits from the last 60 days carrying a `Co-Authored-By: Claude` trailer (`git log --since=60.days --format='%H %ad %s' --date=short --grep='Co-Authored-By: Claude'`). For each, find a later commit within 14 days that reverts it (`This reverts commit <sha>`) or touches the same files with a fix subject. Group the pairs by mistake. Keep only groups seen **2+ times**; a single correction is a one-off, not a pattern.
+
+For each enforceable pattern not already graduated or enforced, pick the **strongest fix that works**, in this order, and say why each stronger rung was ruled out:
+1. **Impossible** — a type, schema, or API change that cannot express the mistake
+2. **Caught** — a lint rule or CI/pre-commit check
+3. **Tested** — a test the agent must run before saying "done"
+4. **Ruled** — a scoped markdown rule, only when 1–3 cannot work
+5. **Human** — a judgment call; record it, propose nothing
+
+Before proposing, spawn a fresh judge subagent with only the proposed check and the cited commits. It answers, per commit: would this check have fired on the original change? Drop any proposal the judge says misses its own evidence.
+
+Create a `graduate-to-linter` proposal for each survivor of rungs 1–3.
 
 ### Step 2c: Prompt Diagnosis for Underperformers
 
@@ -208,13 +219,18 @@ For enforceable patterns, use this additional proposal format:
 ```
 ### Proposal: [Short title]
 **Type**: graduate-to-linter
-**Source**: [observation or steering file that identified the pattern]
-**Linter**: [eslint | ruff | clippy | golangci-lint]
+**Rung**: [impossible | caught | tested] — and why the stronger rungs don't work
+**Source**: [observation, steering file, or git-history group that identified the pattern]
+**Linter**: [eslint | ruff | clippy | golangci-lint | pre-commit | test | type]
 **Rule**: [exact rule name and configuration value]
 **Config File**: [path to linter config file]
-**Evidence**: [observations showing this pattern recurs]
+**Evidence**: [observations or commit SHA pairs showing this pattern recurs]
+**Judge**: [fired on N/M cited commits]
+**Retires**: [CLAUDE.md / rules lines this check makes redundant, as `file:line`, or "none"]
 **Risk**: [what could go wrong if rule is too strict]
 ```
+
+When a proposal with a non-empty **Retires** is approved, propose deleting those lines in the same change — once a check enforces a rule, the markdown copy is dead weight.
 
 When a `graduate-to-linter` proposal is approved by the user, record it in `.claude/memory/meta/graduations.md` with the date, source pattern, linter rule, config file, and status "active".
 

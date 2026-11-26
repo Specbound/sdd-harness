@@ -1,12 +1,33 @@
 ---
 name: dependency-upgrade
-description: Audit, prioritize, and safely execute dependency/framework version upgrades — vulnerability and license scanning, compatibility checks, staged rollout, and rollback. Use when upgrading major versions, patching CVEs, or planning an incremental upgrade path.
+description: Plans and executes dependency upgrades safely (vuln/license scans, staged rollout, rollback), and evaluates a new dependency by PoC before adopting it.
 ---
 
 ## When to use
-Upgrading framework/library major versions, patching security-vulnerable dependencies, resolving dependency conflicts, planning an incremental upgrade path, or auditing for license/supply-chain risk.
+Upgrading framework/library major versions, patching security-vulnerable dependencies, resolving dependency conflicts, planning an incremental upgrade path, auditing for license/supply-chain risk, or deciding whether to adopt a new dependency (see section 0).
 
 **Don't use for:** full platform/language rewrites (React→Vue, Python 2→3, REST→GraphQL) — that's a modernization project, see the legacy-modernization skill for the strangler-fig approach to that.
+
+## 0. Evaluating a new dependency (before adopting it)
+Reading the docs is not evaluation. Prove it on your own code first:
+1. Pick the **hardest real problem** in this codebase the dependency claims to solve — not its tutorial example.
+2. Open a **draft PR** that solves it as a proof of concept on a throwaway branch — the draft PR is the PoC's deliverable, so the diff is reviewable.
+3. Verify it runs (tests, build, the user path it touches) before grading anything.
+4. Grade it, one line of evidence per criterion, citing the PoC diff:
+
+| Criterion | Better when |
+|---|---|
+| API surface | smaller — an agent picks wrong less often with fewer options |
+| Type safety | errors surface at compile/lint time, not runtime |
+| Testability | the PoC was testable without heavy mocking |
+| Added complexity | the PoC diff stayed small relative to the problem |
+| Docs quality | the PoC's questions were answered by the docs, not by reading source |
+| Deployment impact | no new runtime, service, build step, or env var |
+| Agent readiness | the project ships an `AGENTS.md`, test/verify skills, a modular layout, ADRs |
+
+Then run the license and typosquatting checks from section 1 on it. A dependency that wins only on docs or popularity, not on the PoC, is a no.
+
+Keep the draft PR and the concrete agent-readiness checks (`AGENTS.md`, ADRs) even in a short answer or a summary of this section: they are the two steps that get dropped first, and without them the PoC is unreviewable and "agent readiness" turns into a guess about training data.
 
 ## 1. Discover and audit
 

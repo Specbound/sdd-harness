@@ -189,6 +189,12 @@ Stats file existing doesn't prove the served page shows it; load the rendered pa
 ### ❌ Checking only the refs you named when stating branch state
 Run `git branch -r` before stating branch state; unnamed remote refs can be ahead of local dev. (source: caresync-vercel 2026-11-18 [debug, insight])
 
+### ❌ Vendor-side state passed as covered by repo CI
+A green PR and a passed cutover checklist do not prove a vendor monitor or alert is live; read the vendor state. (source: 2026-11-24 observation)
+
+### ❌ Calling a check "required" without protection enabled
+Free private GitHub repos have no branch protection, so a "required" check enforces nothing until verified. (source: 2026-11-24 observation)
+
 ## When to Use
 This skill is applicable to execute the workflow or actions described in the overview.
 _Last synced: 2026-10-06
