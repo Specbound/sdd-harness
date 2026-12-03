@@ -13,7 +13,7 @@ upstream = ""
 
 [classifier]
 backend        = "jeff"                      # jeff | julia1 | none
-base_url       = "http://127.0.0.1:8000"      # jeff's default port, loopback only
+base_url       = "http://127.0.0.1:8797"      # jeff's default port, loopback only (not 8000: common dev-server port)
 # Name of the environment variable holding the bearer key — never the key
 # itself. The router reads this var name, then reads the var at call
 # time; no key value is ever written to this file.

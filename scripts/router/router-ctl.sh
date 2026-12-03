@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # router-ctl.sh — on-demand lifecycle for the model router's three processes:
 # sentinel (:8799, the address ANTHROPIC_BASE_URL points at), worker (:8798),
-# and the jeff classifier (:8000). Nothing here is a resident OS service: the
+# and the jeff classifier (:8797). Nothing here is a resident OS service: the
 # processes exist only while at least one harness-active Claude Code session
 # does. hooks/claude/router-session-hook.sh calls `up` on SessionStart and
 # `down` on SessionEnd.
@@ -50,7 +50,7 @@ WORKER_SCRIPT="$HARNESS_DIR/scripts/router/server.py"
 
 SENTINEL_PORT_DEFAULT=8799
 WORKER_PORT=8798
-JEFF_PORT_DEFAULT=8000
+JEFF_PORT_DEFAULT=8797
 SENTINEL_WAIT_TRIES=30   # x 0.1s
 
 die() { echo "router-ctl: ERROR: $*" >&2; exit 1; }
@@ -61,6 +61,44 @@ port_open() {
 
 pid_alive() {
   [ -n "$1" ] && kill -0 "$1" 2>/dev/null
+}
+
+# listener_pid <port> — PID LISTENing on 127.0.0.1:<port>, empty when unknown
+# (no lsof on this machine, or nothing listening).
+listener_pid() {
+  command -v lsof >/dev/null 2>&1 || return 0
+  lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | head -n1
+}
+
+# check_port_owner <port> <script-path> <label>
+#   0 — the listener is this clone's <script-path> (or ownership can't be
+#       determined: no lsof) — treat as already running.
+#   1 — the listener was a stale copy of the same harness script from another
+#       clone/old checkout; it has been stopped, so the caller should spawn ours.
+#   2 — a foreign process owns the port; the message is on stderr.
+# "Something answers on the port" is not "our service is running": a dev server
+# (e.g. a docker-compose backend on 127.0.0.1:8000) or a sentinel left behind by
+# a moved harness clone used to be adopted silently, and every request of every
+# wired session then went to the wrong process.
+check_port_owner() {
+  local port="$1" script="$2" label="$3" pid cmd i
+  pid="$(listener_pid "$port")"
+  [ -n "$pid" ] || return 0
+  cmd="$(ps -o command= -p "$pid" 2>/dev/null || true)"
+  case "$cmd" in
+    *"$script"*) return 0 ;;
+    *"scripts/router/$(basename "$script")"*)
+      echo "router-ctl: stopping stale $label from another harness checkout on :$port (pid $pid)." >&2
+      kill "$pid" 2>/dev/null || true
+      for i in $(seq 1 30); do
+        port_open "$port" || return 1
+        sleep 0.1
+      done
+      echo "router-ctl: stale $label on :$port (pid $pid) did not exit." >&2
+      return 2 ;;
+  esac
+  echo "router-ctl: port $port ($label) is held by a non-harness process — pid $pid: ${cmd:-unknown}" >&2
+  return 2
 }
 
 read_pidfile() {
@@ -153,9 +191,11 @@ spawn() {
 }
 
 start_sentinel() {
-  local port="$1"
+  local port="$1" rc
   if port_open "$port"; then
-    return 0
+    check_port_owner "$port" "$SENTINEL_SCRIPT" sentinel; rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    [ "$rc" -eq 2 ] && die "the sentinel port 127.0.0.1:$port is taken by another program (above). Free it, or set a free [router].port in $ROUTER_TOML and re-run scripts/setup/router-setup.sh."
   fi
   spawn sentinel "$ROUTER_DIR" "$PYBIN" "$SENTINEL_SCRIPT" --router-toml "$ROUTER_TOML"
   local i
@@ -167,8 +207,14 @@ start_sentinel() {
 }
 
 start_worker() {
-  port_open "$WORKER_PORT" && return 0
-  local key_env key=""
+  local key_env key="" rc
+  if port_open "$WORKER_PORT"; then
+    check_port_owner "$WORKER_PORT" "$WORKER_SCRIPT" worker; rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    # The sentinel sends every request to this port first; a foreign listener
+    # here would answer Claude Code's API calls itself.
+    [ "$rc" -eq 2 ] && die "the router worker port 127.0.0.1:$WORKER_PORT is taken by another program (above). Free it, or run scripts/setup/router-setup.sh uninstall to unroute."
+  fi
   key_env="$(toml_field classifier api_key_env JEFF_API_KEY)"
   if [ -f "$JEFF_ENV_FILE" ]; then
     key="$(env_file_value "$JEFF_ENV_FILE" JEFF_API_KEYS || true)"
@@ -185,7 +231,13 @@ start_jeff() {
   [ -f "$JEFF_ENV_FILE" ] && [ -d "$JEFF_MODEL_DIR" ] || return 0
   local port
   port="$(env_file_value "$JEFF_ENV_FILE" JEFF_PORT || echo "$JEFF_PORT_DEFAULT")"
-  port_open "$port" && return 0
+  if port_open "$port"; then
+    # jeff is optional and the worker fails open without it, so a foreign
+    # listener is reported, not fatal. Ownership is judged by jeff's own dir.
+    check_port_owner "$port" "$JEFF_DIR" jeff >/dev/null 2>&1 \
+      || echo "router-ctl: jeff port 127.0.0.1:$port is held by another program — classifier skipped (routing fails open). Move jeff: set JEFF_PORT in $JEFF_ENV_FILE and [classifier].base_url in $ROUTER_TOML." >&2
+    return 0
+  fi
   local uv
   uv="$(find_tool uv || true)"
   [ -n "$uv" ] || return 0

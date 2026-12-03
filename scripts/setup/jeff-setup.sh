@@ -62,7 +62,7 @@ SECRET_ENV_FILE="$JEFF_DIR/.jeff-service.env"
 
 # Verified default; overridable by the caller's environment before invoking
 # this script (e.g. JEFF_PORT=8001 ./jeff-setup.sh) without editing the file.
-JEFF_PORT_DEFAULT="8000"
+JEFF_PORT_DEFAULT="8797"  # not 8000: the most common dev-server port (collided with a docker-compose backend)
 JEFF_PORT="${JEFF_PORT:-$JEFF_PORT_DEFAULT}"
 
 

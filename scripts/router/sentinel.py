@@ -30,6 +30,7 @@ from http.client import HTTPConnection, HTTPException, HTTPResponse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import tomllib
@@ -52,6 +53,16 @@ WORKER_PORT = 8798
 # takes far longer than 150ms. A read timeout here abandoned the worker mid-call and
 # re-sent the same request to the upstream — every slow request billed twice, unrouted.
 WORKER_TIMEOUT_S = 0.150
+
+# Last-resort upstream. When `[router].upstream` is a local proxy (headroom on
+# loopback, recorded by router-setup.sh on first run) and that proxy refuses the
+# connection — crashed, launchd restart race, upgrade mid-flight — every Claude Code
+# session wired to this sentinel would otherwise get a 502 on every request and
+# appear hung. Bypassing a dead local compressor loses compression for that one
+# request; failing the request loses the whole session. Same fail-open rule as
+# scripts/utils/headroom-unwire-if-dead.py, applied per request.
+DIRECT_UPSTREAM = "https://api.anthropic.com"
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _CHUNK_SIZE = 65536
 
@@ -126,6 +137,11 @@ def _open(url: str, method: str, headers: dict[str, str], body: bytes, timeout: 
         return urlopen(request, timeout=timeout)
     except HTTPError as exc:
         return exc
+
+
+def is_loopback_url(url: str) -> bool:
+    """True when `url` names a process on this machine (a local proxy), not a remote API."""
+    return urlparse(url).hostname in _LOOPBACK_HOSTS
 
 
 def _open_worker(
@@ -205,13 +221,34 @@ class SentinelHandler(BaseHTTPRequestHandler):
             )
         except (OSError, HTTPException) as exc:
             logger.warning("worker unreachable (%s) — falling through to upstream", exc)
-            try:
-                response = _open(self._upstream_url(), self.command, headers, body, None)
-            except (URLError, TimeoutError, OSError) as upstream_exc:
-                self.send_error(502, f"upstream unreachable: {upstream_exc}")
+            response = self._open_upstream(headers, body)
+            if response is None:
                 return
 
         self._relay(response)
+
+    def _open_upstream(self, headers: dict[str, str], body: bytes):
+        """Open the configured upstream; a dead *local* upstream fails over to the
+        direct Anthropic API (see DIRECT_UPSTREAM). Returns None after sending a 502
+        when no upstream answered at all."""
+        upstream = self._sentinel_server().upstream
+        try:
+            return _open(self._upstream_url(), self.command, headers, body, None)
+        except (URLError, TimeoutError, OSError) as upstream_exc:
+            if not is_loopback_url(upstream) or upstream.rstrip("/") == DIRECT_UPSTREAM:
+                self.send_error(502, f"upstream unreachable: {upstream_exc}")
+                return None
+            logger.warning(
+                "local upstream %s unreachable (%s) — failing over to %s",
+                upstream,
+                upstream_exc,
+                DIRECT_UPSTREAM,
+            )
+        try:
+            return _open(f"{DIRECT_UPSTREAM}{self.path}", self.command, headers, body, None)
+        except (URLError, TimeoutError, OSError) as direct_exc:
+            self.send_error(502, f"upstream unreachable: {direct_exc}")
+            return None
 
     def _read_body(self) -> bytes:
         length = self.headers.get("Content-Length")

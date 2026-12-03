@@ -27,8 +27,22 @@ case "$EVENT" in
   SessionStart)
     bash "$CTL" wired "$PROJECT_DIR" || exit 0
     if ! out="$(bash "$CTL" up "$SESSION_ID" 2>&1)"; then
+      # Fail open: a project left pointing at a sentinel that is not listening
+      # gets ConnectionRefused on every API call — the Claude Code extension
+      # just spins. Remove the routing from this project's settings.local.json
+      # (the only file router-setup.sh wired) so Claude Code talks to the API
+      # directly; router-setup.sh re-wires it once the cause is fixed.
+      LOCAL_JSON="$PROJECT_DIR/.claude/settings.local.json"
+      TMP_JSON="$LOCAL_JSON.router-unwire.$$"
+      if jq 'del(.env.ANTHROPIC_BASE_URL) | if .env == {} then del(.env) else . end' "$LOCAL_JSON" > "$TMP_JSON" 2>/dev/null \
+         && mv "$TMP_JSON" "$LOCAL_JSON"; then
+        UNWIRED="Unwired ANTHROPIC_BASE_URL from $LOCAL_JSON so Claude Code uses the API directly (restart the session if requests still fail)."
+      else
+        rm -f "$TMP_JSON"
+        UNWIRED="Could not unwire $LOCAL_JSON — remove env.ANTHROPIC_BASE_URL from it by hand."
+      fi
       echo "[ROUTER-DOWN] $out"
-      echo "This project routes API calls through the model router, which failed to start. Tell the user; fix with: bash $SDD_ROOT/scripts/setup/router-setup.sh (or 'uninstall' to unroute)."
+      echo "The model router failed to start. $UNWIRED Tell the user; re-enable routing after fixing the cause with: bash $SDD_ROOT/scripts/setup/router-setup.sh"
     fi
     ;;
   SessionEnd)

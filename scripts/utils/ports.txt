@@ -17,8 +17,8 @@
 5899  raindrop-workshop  scripts/setup/raindrop-setup.sh
 5899  raindrop-workshop  scripts/utils/dashboard.py
 
-8000  jeff-classifier    scripts/setup/jeff-setup.sh
-8000  jeff-classifier    templates/router.toml.template
+8797  jeff-classifier    scripts/setup/jeff-setup.sh
+8797  jeff-classifier    templates/router.toml.template
 
 8787  headroom-proxy     scripts/setup/check-harness-deps.sh
 8787  headroom-proxy     scripts/setup/headroom-setup.sh
@@ -34,6 +34,6 @@
 
 11434 ollama             scripts/utils/ollama_model_test.py
 
-8000  jeff-classifier    scripts/router/router-ctl.sh
+8797  jeff-classifier    scripts/router/router-ctl.sh
 8798  router-worker      scripts/router/router-ctl.sh
 8799  router-sentinel    scripts/router/router-ctl.sh

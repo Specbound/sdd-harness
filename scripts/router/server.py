@@ -68,6 +68,7 @@ import json
 import logging
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -99,7 +100,37 @@ DEFAULT_PORT = 8798
 # duplicated, not imported (Key Decision 1a).
 DEFAULT_ROUTER_TOML_PATH = Path.home() / ".sdd-router" / "router.toml"
 
+# Duplicated from sentinel.py's DIRECT_UPSTREAM (same two-process boundary): a
+# local upstream proxy (headroom) that refuses the connection is bypassed for
+# that request rather than failing every request of every wired session.
+DIRECT_UPSTREAM = "https://api.anthropic.com"
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
 _CHUNK_SIZE = 65536
+
+
+def _urlopen_with_failover(upstream: str, path: str, method: str, data: bytes, headers: dict[str, str]):
+    """Open `upstream + path`; on a connection-level failure of a *loopback*
+    upstream, retry once against DIRECT_UPSTREAM. `HTTPError` is response-shaped
+    and returned, never treated as a failover trigger (the peer answered)."""
+
+    def _open(base: str):
+        request = urllib.request.Request(
+            f"{base.rstrip('/')}{path}", data=data if data else None, method=method, headers=headers
+        )
+        try:
+            return urllib.request.urlopen(request)
+        except urllib.error.HTTPError as exc:
+            return exc
+
+    try:
+        return _open(upstream)
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        is_local = urllib.parse.urlparse(upstream).hostname in _LOOPBACK_HOSTS
+        if not is_local or upstream.rstrip("/") == DIRECT_UPSTREAM:
+            raise
+        logger.warning("local upstream %s unreachable (%s) — failing over to %s", upstream, exc, DIRECT_UPSTREAM)
+    return _open(DIRECT_UPSTREAM)
 
 # Duplicated from sentinel.py's own `_HOP_BY_HOP_HEADERS` (RFC 7230 6.1) —
 # same literal set, independently maintained per the two-process boundary.
@@ -480,10 +511,10 @@ class RouterHandler(BaseHTTPRequestHandler):
             return b""
         return self.rfile.read(int(length))
 
-    def _upstream_url(self) -> str:
+    def _upstream_base(self) -> str:
         catalog = self._router_server().catalog
         assert catalog.policy is not None  # main() refuses to start otherwise
-        return f"{catalog.policy.upstream.rstrip('/')}{self.path}"
+        return catalog.policy.upstream
 
     def _open_upstream(self, body_bytes: bytes, headers: dict[str, str]):
         """Open one upstream request. `HTTPError` is itself response-shaped
@@ -492,18 +523,9 @@ class RouterHandler(BaseHTTPRequestHandler):
         failure (`URLError`/`TimeoutError`/`OSError`) is left to propagate
         (module docstring: "server.py should let a genuine upstream
         connection failure propagate as whatever status/exception naturally
-        results").
+        results"). A dead loopback upstream fails over to DIRECT_UPSTREAM.
         """
-        request = urllib.request.Request(
-            self._upstream_url(),
-            data=body_bytes if body_bytes else None,
-            method=self.command,
-            headers=headers,
-        )
-        try:
-            return urllib.request.urlopen(request)
-        except urllib.error.HTTPError as exc:
-            return exc
+        return _urlopen_with_failover(self._upstream_base(), self.path, self.command, body_bytes, headers)
 
     def _relay(self, response, status: int, *, stream_requested: bool) -> UsageResult:
         """Stream the already-opened `response` to the client and harvest
@@ -545,16 +567,7 @@ class RouterHandler(BaseHTTPRequestHandler):
         parsing, no ledger entry (no baseline model exists to log against;
         see module docstring).
         """
-        request = urllib.request.Request(
-            self._upstream_url(),
-            data=raw_body if raw_body else None,
-            method=self.command,
-            headers=headers,
-        )
-        try:
-            response = urllib.request.urlopen(request)
-        except urllib.error.HTTPError as exc:
-            response = exc
+        response = _urlopen_with_failover(self._upstream_base(), self.path, self.command, raw_body, headers)
 
         status = response.status
         assert status is not None

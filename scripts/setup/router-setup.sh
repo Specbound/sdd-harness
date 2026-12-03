@@ -43,9 +43,10 @@
 #      settings.json still points at the sentinel (old global wiring), it is
 #      restored to the stored upstream so non-harness sessions keep working.
 #
-# Looped-on-first-run refusal: if, on a first run, the discovered upstream
-# already equals the sentinel's own address, there is no real upstream to
-# record — this script refuses and exits 1 rather than guessing.
+# Self-address is never an upstream: a discovered ANTHROPIC_BASE_URL equal to
+# the sentinel's own address (inherited from a routed Claude Code session) is
+# skipped, and a self-loop already stored in router.toml is re-discovered.
+# Neither is fatal any more — both used to stop install on every new machine.
 set -u
 
 __here="$(cd -P "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -287,19 +288,29 @@ if isinstance(env, dict) and "ANTHROPIC_BASE_URL" in env:
 PY
 }
 
-# discover_upstream — global settings.json, then this shell's env, then the
-# SDK default. The shell env matters: headroom-setup exports its proxy from a
-# shell rc, and skipping it would route around headroom.
+# discover_upstream <own-url> — global settings.json, then this shell's env,
+# then the SDK default. The shell env matters: headroom-setup exports its proxy
+# from a shell rc, and skipping it would route around headroom.
+#
+# A candidate equal to the router's own address is skipped, never recorded and
+# never fatal. It is what every install run from inside a routed Claude Code
+# session sees — the VS Code extension's terminal, or Claude itself running
+# install.sh — because Claude Code exports settings.local.json's
+# ANTHROPIC_BASE_URL (the sentinel) into every child shell. This used to abort
+# setup with "already equals this router's own address" on each new machine.
+# Notes go to stderr: stdout is the discovered value.
 discover_upstream() {
-  local from_settings
-  from_settings="$(read_base_url "$SETTINGS_JSON")"
-  if [ -n "$from_settings" ]; then
-    echo "$from_settings"
-  elif [ -n "${ANTHROPIC_BASE_URL:-}" ]; then
-    echo "$ANTHROPIC_BASE_URL"
-  else
-    echo "$SDK_DEFAULT_UPSTREAM"
-  fi
+  local own="$1" candidate
+  for candidate in "$(read_base_url "$SETTINGS_JSON")" "${ANTHROPIC_BASE_URL:-}"; do
+    [ -n "$candidate" ] || continue
+    if [ "${candidate%/}" = "$own" ]; then
+      note "Ignoring ANTHROPIC_BASE_URL=$candidate — that is this router's own address (inherited from a routed session), not an upstream." >&2
+      continue
+    fi
+    echo "$candidate"
+    return 0
+  done
+  echo "$SDK_DEFAULT_UPSTREAM"
 }
 
 # eligible_projects — projects.txt entries whose settings.json registers the
@@ -374,11 +385,16 @@ cmd_install() {
   upstream="${fields#*"$sep"}"
   local own_url="http://127.0.0.1:${port}"
 
+  # A stored self-loop (written by an older version of this script) can never
+  # work — every request would forward to itself. It is the one case where the
+  # recorded upstream is replaced.
+  if [ -n "$upstream" ] && [ "${upstream%/}" = "$own_url" ]; then
+    note "router.toml upstream ($upstream) is this router's own address — a self-loop; re-discovering."
+    upstream=""
+  fi
+
   if [ -z "$upstream" ]; then
-    upstream="$(discover_upstream)"
-    if [ "$upstream" = "$own_url" ]; then
-      die "ANTHROPIC_BASE_URL already equals this router's own address ($own_url), but router.toml has never recorded a real upstream — this would create a self-forwarding loop with no real upstream ever known. Unset it (or point it at the real upstream), then re-run. Nothing was changed."
-    fi
+    upstream="$(discover_upstream "$own_url")"
     write_upstream_to_toml "$upstream" || die "failed to write discovered upstream into $ROUTER_TOML"
     note "Stored discovered upstream ($upstream) in router.toml — permanent; no later run will ever rewrite it."
   fi

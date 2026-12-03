@@ -246,6 +246,29 @@ class SentinelFallbackTests(unittest.TestCase):
         self.assertEqual(body, b"FROM-UPSTREAM")
         self.assertEqual(len(self.upstream_recorder), 2)
 
+    def test_dead_local_upstream_fails_over_to_direct_upstream(self) -> None:
+        # Regression: router.toml recorded a local proxy (headroom) as upstream on
+        # first run; the proxy died. With the worker also down, every request used
+        # to 502 and wired Claude Code sessions looked hung. Now the sentinel fails
+        # over to DIRECT_UPSTREAM (a stub here, standing in for api.anthropic.com).
+        import sentinel as sentinel_mod
+
+        direct_recorder = _RequestRecorder()
+        direct_server = _StubServer(("127.0.0.1", 0), _StubHandler, direct_recorder, _StubBehavior("direct"))
+        self._start(direct_server)
+        original = sentinel_mod.DIRECT_UPSTREAM
+        sentinel_mod.DIRECT_UPSTREAM = f"http://127.0.0.1:{direct_server.server_port}"
+        self.addCleanup(setattr, sentinel_mod, "DIRECT_UPSTREAM", original)
+
+        self._stop(self.worker_server, self.worker_thread)
+        self.upstream_server.shutdown()
+        self.upstream_server.server_close()
+
+        status, body = _get(self.sentinel_port)
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"FROM-DIRECT")
+        self.assertEqual(len(direct_recorder), 1)
+
     # Verifies: specs/model-router/requirements.md#4.5a
     def test_worker_non_2xx_is_forwarded_verbatim_not_treated_as_fallback_trigger(
         self,
