@@ -28,6 +28,7 @@
 #   --force             With --all: re-sync even already-installed projects
 #   --skip-tools        Skip ALL global tool installs (harness file sync only)
 #   --skip-rtk          Skip RTK (bash output token compression) install
+#   --skip-jeff         Skip the jeff classifier (the model router then routes nothing)
 #   --skip-lean-ctx     Skip lean-ctx (file-read token compression) install
 #   --skip-gitnexus     Skip GitNexus install
 #   --skip-workshop     Skip Raindrop Workshop CLI install
@@ -63,6 +64,7 @@ ALL=false
 FORCE=false
 SKIP_TOOLS=false
 SKIP_RTK=false
+SKIP_JEFF=false
 SKIP_LEANCTX=false
 SKIP_GITNEXUS=false
 SKIP_WORKSHOP=false
@@ -82,6 +84,7 @@ for arg in "$@"; do
     --force)             FORCE=true ;;
     --skip-tools)        SKIP_TOOLS=true ;;
     --skip-rtk)          SKIP_RTK=true ;;
+    --skip-jeff)         SKIP_JEFF=true ;;
     --skip-lean-ctx)     SKIP_LEANCTX=true ;;
     --skip-gitnexus)     SKIP_GITNEXUS=true ;;
     --skip-workshop)     SKIP_WORKSHOP=true ;;
@@ -974,6 +977,19 @@ install_globals() {
   echo "Setting up headroom ctx compression..."
   bash "$HARNESS_DIR/scripts/setup/headroom-setup.sh" || \
     echo "  WARNING: setup/headroom-setup.sh returned non-zero — re-run manually if needed."
+
+  # --- jeff local classifier (the router routes nothing without it) ---
+  # Before router-setup.sh: the router's worker classifies every request with
+  # jeff; without it each request fails open to the baseline model, unrouted.
+  # Idempotent (no re-clone, re-download or key regeneration on later runs).
+  echo ""
+  if [ "$SKIP_JEFF" = true ]; then
+    warn "Skipping jeff classifier  (--skip-jeff) — the model router will not route"
+  else
+    echo "Setting up jeff classifier (first run downloads the model)..."
+    bash "$HARNESS_DIR/scripts/setup/jeff-setup.sh" || \
+      echo "  WARNING: setup/jeff-setup.sh returned non-zero — the router will not route until it succeeds: bash $HARNESS_DIR/scripts/setup/jeff-setup.sh"
+  fi
 
   # --- Model router (sentinel + worker services) ---
   echo ""

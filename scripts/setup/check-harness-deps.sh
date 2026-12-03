@@ -38,7 +38,7 @@ __here="$(cd -P "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 HARNESS_REQS="$__here/harness-requirements.txt"
 REPO_REQS="$__here/repo-requirements.txt"
-PROJECTS_FILE="$HARNESS_DIR/projects.txt"
+PROJECTS_FILE="${SDD_PROJECTS_TXT:-$HARNESS_DIR/projects.txt}"
 CHECK_ONLY="${SDD_DEP_CHECK_ONLY:-0}"
 FAILURES=0
 
@@ -174,9 +174,24 @@ EOF
     FAILURES=$((FAILURES + 1))
   fi
 
+  # jeff's env file records the port jeff actually binds (router-ctl.sh passes
+  # it to the worker as TYPESAFE_BASE_URL); router.toml's base_url can predate
+  # a port change, so the env file wins when present.
+  local jeff_env="$HOME/.sdd-router/jeff/.jeff-service.env" env_port=""
+  if [ -f "$jeff_env" ]; then
+    env_port="$(grep '^JEFF_PORT=' "$jeff_env" 2>/dev/null | head -1 | cut -d= -f2-)"
+    [ -n "$env_port" ] && base_url="http://127.0.0.1:$env_port"
+  fi
+
   # ── loopback-vs-wildcard bind (R2.1) ────────────────────────────────────
   local port="${base_url##*:}" addr
   addr="$(jeff_listen_addr "$port")"
+  # jeff runs on demand with the router (router-ctl.sh); jeff-setup.sh already
+  # preflighted a real classification at install. Not listening = idle.
+  if [ -z "$addr" ]; then
+    report "global" "jeff classify" "idle (starts with a wired Claude Code session)"
+    return 0
+  fi
   if [ -n "$addr" ]; then
     case "$addr" in
       127.0.0.1:*)
@@ -223,6 +238,20 @@ EOF
     report "global" "jeff classify" "FAILED (HTTP ${code:-no response})"
     FAILURES=$((FAILURES + 1))
   fi
+}
+
+# router_listen_row <label> <listen-addr> — one service's liveness row.
+router_listen_row() {
+  case "$2" in
+    "")
+      report "global" "$1" "FAILED (not listening)"
+      FAILURES=$((FAILURES + 1)) ;;
+    127.0.0.1:*)
+      report "global" "$1" "ok (listening on 127.0.0.1)" ;;
+    *)
+      report "global" "$1" "FAILED (wildcard-bound: $2 — violates loopback-only, R2.1)"
+      FAILURES=$((FAILURES + 1)) ;;
+  esac
 }
 
 # check_router — report the model-router's per-service health (sentinel,
@@ -276,77 +305,45 @@ EOF
   [ -n "$port" ] || port=8799
   local sentinel_url="http://127.0.0.1:${port}"
 
-  # ── sentinel: listening check, reusing jeff_listen_addr() directly rather
-  # than duplicating its lsof/ss logic (R4.5a) ────────────────────────────
-  local sentinel_addr
+  # ── sentinel + worker: listening checks, reusing jeff_listen_addr() rather
+  # than duplicating its lsof/ss logic (R4.5a). Worker port is server.py's own
+  # DEFAULT_PORT (router.toml only records the sentinel's port).
+  #
+  # The router is on demand (scripts/router/router-ctl.sh): with no wired
+  # Claude Code session open, neither process runs. Both down is "idle", not
+  # a failure — reporting it as FAILED sent every fresh install chasing a
+  # healthy router. One up without the other is a real fault, on its own row.
+  local sentinel_addr worker_addr
   sentinel_addr="$(jeff_listen_addr "$port")"
-  if [ -z "$sentinel_addr" ]; then
-    report "global" "router sentinel" "FAILED (not listening)"
-    FAILURES=$((FAILURES + 1))
-  else
-    case "$sentinel_addr" in
-      127.0.0.1:*)
-        report "global" "router sentinel" "ok (listening on 127.0.0.1)"
-        ;;
-      *)
-        report "global" "router sentinel" "FAILED (wildcard-bound: $sentinel_addr — violates loopback-only, R2.1)"
-        FAILURES=$((FAILURES + 1))
-        ;;
-    esac
-  fi
-
-  # ── worker: its own row, independent of the sentinel's (R4.5a) — a down
-  # worker while the sentinel is up must not be swallowed into one combined
-  # status. Worker port is server.py's own DEFAULT_PORT, not read from
-  # router.toml (router.toml only ever records the sentinel's port).
-  local worker_addr
   worker_addr="$(jeff_listen_addr 8798)"
-  if [ -z "$worker_addr" ]; then
-    report "global" "router worker" "FAILED (not listening)"
-    FAILURES=$((FAILURES + 1))
+  if [ -z "$sentinel_addr" ] && [ -z "$worker_addr" ]; then
+    report "global" "router sentinel" "idle (starts with a wired Claude Code session)"
+    report "global" "router worker" "idle (starts with a wired Claude Code session)"
   else
-    case "$worker_addr" in
-      127.0.0.1:*)
-        report "global" "router worker" "ok (listening on 127.0.0.1)"
-        ;;
-      *)
-        report "global" "router worker" "FAILED (wildcard-bound: $worker_addr — violates loopback-only, R2.1)"
-        FAILURES=$((FAILURES + 1))
-        ;;
-    esac
+    router_listen_row "router sentinel" "$sentinel_addr"
+    router_listen_row "router worker" "$worker_addr"
   fi
 
-  # ── routing state — wired / unwired / looped (R3.4): a single global
-  # state describing whether ANTHROPIC_BASE_URL points at the sentinel,
-  # not a per-service fact. An installed-but-bypassed router (unwired) and
-  # a self-forwarding loop with no real upstream ever recorded (looped) are
-  # the two states router-setup.sh's own cmd_install() either repairs or
-  # refuses to create at install time; here they are read-only diagnostics.
-  local current_base_url=""
-  if [ -n "${VPY:-}" ]; then
-    current_base_url="$("$VPY" - "$HOME/.claude/settings.json" <<'PYEOF' 2>/dev/null
-import json
-import sys
-try:
-    with open(sys.argv[1], encoding="utf-8") as fh:
-        data = json.load(fh)
-except (OSError, json.JSONDecodeError):
-    data = {}
-env = data.get("env")
-if not isinstance(env, dict):
-    env = {}
-print(env.get("ANTHROPIC_BASE_URL") or "")
-PYEOF
-)"
+  # ── routing state — wired / unwired / looped (R3.4). Wiring is per project
+  # (router-setup.sh writes env.ANTHROPIC_BASE_URL into each registered
+  # project's .claude/settings.local.json), so this counts wired projects;
+  # the global ~/.claude/settings.json is deliberately never wired any more.
+  local wired=0 project base
+  if [ -f "$PROJECTS_FILE" ] && command -v jq >/dev/null 2>&1; then
+    while IFS= read -r project; do
+      [ -n "$project" ] && [ -f "$project/.claude/settings.local.json" ] || continue
+      base="$(jq -r '.env.ANTHROPIC_BASE_URL // empty' "$project/.claude/settings.local.json" 2>/dev/null || true)"
+      [ "$base" = "$sentinel_url" ] && wired=$((wired + 1))
+    done < "$PROJECTS_FILE"
   fi
 
-  if [ -n "$upstream" ] && [ "$current_base_url" = "$sentinel_url" ]; then
-    report "global" "router routing" "ok (wired)"
+  if [ -n "$upstream" ] && [ "$wired" -gt 0 ]; then
+    report "global" "router routing" "ok ($wired project(s) wired)"
   elif [ -n "$upstream" ]; then
-    report "global" "router routing" "FAILED (unwired — ANTHROPIC_BASE_URL does not point at the router; re-run: bash scripts/setup/router-setup.sh)"
+    report "global" "router routing" "FAILED (no project wired to the router; re-run: bash scripts/setup/router-setup.sh)"
     FAILURES=$((FAILURES + 1))
-  elif [ "$current_base_url" = "$sentinel_url" ]; then
-    report "global" "router routing" "FAILED (looped — ANTHROPIC_BASE_URL points at the router but no real upstream was ever recorded; re-run: bash scripts/setup/router-setup.sh)"
+  elif [ "$wired" -gt 0 ]; then
+    report "global" "router routing" "FAILED (looped — projects point at the router but no real upstream was ever recorded; re-run: bash scripts/setup/router-setup.sh)"
     FAILURES=$((FAILURES + 1))
   else
     report "global" "router routing" "skipped (not fully installed — run bash scripts/setup/router-setup.sh)"

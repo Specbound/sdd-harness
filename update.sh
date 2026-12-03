@@ -362,6 +362,17 @@ echo "Refreshing headroom context compression setup..."
 bash "$HARNESS_DIR/scripts/setup/headroom-setup.sh" || \
   echo "  WARNING: setup/headroom-setup.sh returned non-zero — re-run manually if needed."
 
+# jeff local classifier — the router's worker routes nothing without it.
+# Idempotent; installs on machines that never had it. Opt out: SDD_SKIP_JEFF=1.
+echo ""
+if [ "${SDD_SKIP_JEFF:-0}" = "1" ]; then
+  echo "Skipping jeff classifier (SDD_SKIP_JEFF=1) — the model router will not route."
+else
+  echo "Refreshing jeff classifier setup..."
+  bash "$HARNESS_DIR/scripts/setup/jeff-setup.sh" || \
+    echo "  WARNING: setup/jeff-setup.sh returned non-zero — the router will not route until it succeeds: bash $HARNESS_DIR/scripts/setup/jeff-setup.sh"
+fi
+
 # Refresh model router (sentinel + worker services) for all repos.
 echo ""
 echo "Refreshing model router setup..."

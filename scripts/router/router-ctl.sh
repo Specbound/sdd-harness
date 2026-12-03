@@ -47,6 +47,7 @@ JEFF_MODEL_DIR="$JEFF_DIR/models/gliformer-large-v1"
 
 SENTINEL_SCRIPT="$HARNESS_DIR/scripts/router/sentinel.py"
 WORKER_SCRIPT="$HARNESS_DIR/scripts/router/server.py"
+PRICING_SCRIPT="$HARNESS_DIR/scripts/router/refresh_pricing.py"
 
 SENTINEL_PORT_DEFAULT=8799
 WORKER_PORT=8798
@@ -215,27 +216,40 @@ start_worker() {
     # here would answer Claude Code's API calls itself.
     [ "$rc" -eq 2 ] && die "the router worker port 127.0.0.1:$WORKER_PORT is taken by another program (above). Free it, or run scripts/setup/router-setup.sh uninstall to unroute."
   fi
+  # The worker exits at startup without a fresh pricing catalogue (git-ignored,
+  # so absent on every new clone). Refresh it first; a failed fetch (offline)
+  # is reported, and the sentinel still falls through to the upstream.
+  "$PYBIN" "$PRICING_SCRIPT" >/dev/null 2>>"$LOG_DIR/worker.stderr.log" \
+    || echo "router-ctl: pricing catalogue missing/stale and could not be fetched — worker will not route (see $LOG_DIR/worker.stderr.log)." >&2
+
+  local worker_env=()
   key_env="$(toml_field classifier api_key_env JEFF_API_KEY)"
   if [ -f "$JEFF_ENV_FILE" ]; then
     key="$(env_file_value "$JEFF_ENV_FILE" JEFF_API_KEYS || true)"
+    [ -n "$key" ] && worker_env+=("$key_env=$key")
+    # jeff's env file is the one record of the port jeff actually binds;
+    # router.toml's [classifier].base_url may predate a port change.
+    # TYPESAFE_BASE_URL overrides it (classify.resolve_base_url).
+    worker_env+=("TYPESAFE_BASE_URL=http://127.0.0.1:$(jeff_port)")
   fi
-  if [ -n "$key" ]; then
-    spawn worker "$ROUTER_DIR" env "$key_env=$key" "$PYBIN" "$WORKER_SCRIPT" --router-toml "$ROUTER_TOML"
-  else
-    spawn worker "$ROUTER_DIR" "$PYBIN" "$WORKER_SCRIPT" --router-toml "$ROUTER_TOML"
-  fi
+  # ${arr[@]+...}: an empty array is "unbound" under set -u in macOS bash 3.2.
+  spawn worker "$ROUTER_DIR" env ${worker_env[@]+"${worker_env[@]}"} "$PYBIN" "$WORKER_SCRIPT" --router-toml "$ROUTER_TOML"
+}
+
+jeff_port() {
+  env_file_value "$JEFF_ENV_FILE" JEFF_PORT || echo "$JEFF_PORT_DEFAULT"
 }
 
 # jeff is optional: absent install => the worker fails open to pass-through.
 start_jeff() {
   [ -f "$JEFF_ENV_FILE" ] && [ -d "$JEFF_MODEL_DIR" ] || return 0
   local port
-  port="$(env_file_value "$JEFF_ENV_FILE" JEFF_PORT || echo "$JEFF_PORT_DEFAULT")"
+  port="$(jeff_port)"
   if port_open "$port"; then
-    # jeff is optional and the worker fails open without it, so a foreign
-    # listener is reported, not fatal. Ownership is judged by jeff's own dir.
+    # A foreign listener is reported, not fatal: the worker fails open
+    # (unrouted) without a classifier. Ownership is judged by jeff's own dir.
     check_port_owner "$port" "$JEFF_DIR" jeff >/dev/null 2>&1 \
-      || echo "router-ctl: jeff port 127.0.0.1:$port is held by another program — classifier skipped (routing fails open). Move jeff: set JEFF_PORT in $JEFF_ENV_FILE and [classifier].base_url in $ROUTER_TOML." >&2
+      || echo "router-ctl: jeff port 127.0.0.1:$port is held by another program — requests will NOT be routed. Move jeff: set JEFF_PORT in $JEFF_ENV_FILE to a free port." >&2
     return 0
   fi
   local uv
