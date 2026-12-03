@@ -6,14 +6,25 @@ Provide a consistent way to identify implementation tasks that can be safely exe
 ## When to Consider Tasks Parallel
 Only mark a task as parallel-capable when **all** of the following are true:
 
-1. **No data dependency** on pending tasks.
+1. **No data dependency** on pending tasks. A sub-task that writes tests for a module another pending sub-task creates depends on it — do not mark it `(P)` against that sub-task, even though the test file itself is separate.
 2. **No conflicting files or shared mutable resources** are touched.
 3. **No prerequisite review/approval** from another task is required beforehand.
 4. **Environment/setup work** needed by this task is already satisfied or covered within the task itself.
 
+## Declaring Files
+Every sub-task — `(P)` or not — gets a `_Files:_` line listing the repo-relative paths it creates or modifies, comma-separated, exactly as they will be written:
+
+```
+- [ ] 2.3 Build background worker for emails (P)
+  - _Files: src/workers/email.py, tests/workers/test_email.py_
+  - _Requirements: 3.1, 3.2_
+```
+
+`/kiro:spec-impl` runs `(P)` sub-tasks of one task concurrently only when their `_Files:_` lists share no path. A `(P)` sub-task with no `_Files:_` line runs alone — the marker alone is not trusted. Shared files that every task appends to (a registry, `__init__.py`, a route table, a lockfile) count: list them, and they will correctly block parallelism.
+
 ## Marking Convention
-- Append `(P)` immediately after the numeric identifier for each qualifying task.
-  - Example: `- [ ] 2.1 (P) Build background worker for emails`
+- Append ` (P)` at the end of the task's title line, matching the template.
+  - Example: `- [ ] 2.1 Build background worker for emails (P)`
 - Apply `(P)` to both major tasks and sub-tasks when appropriate.
 - If sequential execution is requested (e.g. via `--sequential` flag), omit `(P)` markers entirely.
 - Keep `(P)` **outside** of checkbox brackets to avoid confusion with completion state.

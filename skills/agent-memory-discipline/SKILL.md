@@ -142,3 +142,8 @@ metadata:
 - `memory-systems` — covers WHERE to store (vectors, graphs, temporal KG); this covers WHAT to store
 - `context-compression` — covers HOW to compress; this covers what survives compression into memory
 - `agent-memory-systems` — covers memory retrieval patterns; this covers memory content governance
+
+## Session-Learned Patterns
+
+### ✓ Mirror durable notes to the logged store
+Auto-memory is invisible to the judge and reflect loop; log durable session findings to observations too. (source: 2026-11-24 observation)

@@ -32,7 +32,9 @@ Also scan for enforceable patterns (Step 2b):
 - Read .claude/steering/*.md for conventions that could be linter rules
 - Check for [enforceable] tagged observations
 - Check existing linter config to avoid proposing already-enforced rules
-- Use the graduate-to-linter proposal type for enforceable patterns
+- Mine git history: Claude co-authored commits reverted or fixed within 14 days, groups of 2+ only
+- Pick the strongest fix rung (impossible > caught > tested > ruled > human) and have a fresh judge confirm each check fires on its cited commits
+- Use the graduate-to-linter proposal type for enforceable patterns, with Rung, Judge, and Retires fields
 
 Also perform alignment analysis (Step 1c):
 - Parse alignment:N and structural:ok|malformed fields from trace.log
@@ -67,7 +69,7 @@ Show Subagent summary to user:
 - Proposed changes are NEVER applied automatically — user must approve
 - Audits the rules themselves, not the project code
 - Findings appended to `meta/self-observations.md`
-- Now includes **graduation proposals** — conventions that can be promoted from markdown docs to deterministic linter enforcement
+- Now includes **graduation proposals** — conventions that can be promoted from markdown docs to deterministic linter enforcement, sourced from observations, steering, and git history (reverts/fixes of Claude co-authored commits); each names the markdown lines it `Retires`
 - After approving a `graduate-to-linter` proposal, run `/kiro:guardrails scaffold` to apply the linter rule change
 - Graduation history tracked in `.claude/memory/meta/graduations.md`
 - Now includes **alignment analysis** — computes per-agent alignment scores and structural reliability from trace.log

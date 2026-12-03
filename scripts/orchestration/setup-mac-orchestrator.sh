@@ -136,6 +136,15 @@ PLIST
 # Idempotency: skip re-registering if already loaded and not forcing — but still run
 # the preflight, because "already loaded" is exactly the state a silently-dead job
 # reports.
+#
+# A loaded agent whose plist names a different harness path (the clone was
+# moved — e.g. out of ~/Documents to escape TCC) is stale, not "already done":
+# it would keep running the old path forever. Re-register it.
+if [ "$FORCE" = false ] && [ -f "$PLIST_PATH" ] \
+   && ! grep -qF "$HARNESS_DIR/scripts/orchestration/daily-orchestrator.sh" "$PLIST_PATH" 2>/dev/null; then
+  echo "  LaunchAgent '$LABEL' points at another harness path — re-registering for $HARNESS_DIR."
+  FORCE=true
+fi
 if [ "$FORCE" = false ] && launchctl list "$LABEL" >/dev/null 2>&1; then
   echo "✓ LaunchAgent '$LABEL' already loaded. Skipping registration (use --force to recreate)."
   preflight || exit 1

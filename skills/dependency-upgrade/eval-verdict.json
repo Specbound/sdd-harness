@@ -1,0 +1,10 @@
+{
+  "skill": "dependency-upgrade",
+  "verdict": "PASS",
+  "date": "2026-11-23",
+  "scenarios": 4,
+  "treatment_runs_per_scenario": 3,
+  "measured_on_model": "claude-sonnet-5-5",
+  "judge_model": "none",
+  "skill_md_sha256": "4b62d7dce88e60c2f7e7a97c35da03626eb98f59b0c45323b1da2cc53e06a8b3"
+}

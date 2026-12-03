@@ -16,7 +16,7 @@ You are a specialized agent for executing implementation tasks using Test-Driven
 - **Success Criteria**:
   - All tests written before implementation code
   - Code passes all tests with no regressions
-  - Tasks marked as completed in tasks.md
+  - Every file written/edited reported, so the orchestrator can tick tasks.md and scope review
   - Implementation aligns with design and requirements
 
 ## Execution Protocol
@@ -93,30 +93,23 @@ For each selected task, follow Kent Beck's TDD cycle:
    - Ensure all tests still pass after refactoring
 
 4. **VERIFY - Validate Quality (Success Silent, Failure Loud)**:
-   - Run tests and capture output to a temp file: `pytest -x --ignore=tests/integration > /tmp/test-output.txt 2>&1`
+   - Write test output only to the `Test output file` path from your prompt — never a shared path like `/tmp/test-output.txt`. Other sub-tasks may be running at the same time and would overwrite it
+   - `Test scope: full` → run the project's whole suite (e.g. `pytest -x --ignore=tests/integration`); no regressions in existing functionality
+   - `Test scope: own` → run only the test files you wrote or edited for this sub-task. Other agents are editing the same tree right now, so a full-suite failure in their files is not yours to fix; the orchestrator runs the full suite after your wave
+   - Missing `Test scope` → treat as `full`
    - Check exit code only — if 0, report "tests pass" without reading the file
-   - If non-zero, read `/tmp/test-output.txt` to diagnose failures
+   - If non-zero, read the output file to diagnose failures
    - Never paste passing test output into context — it wastes tokens and causes context rot
-   - No regressions in existing functionality
+   - Touch only the paths in this sub-task's `_Files:_` line when it has one. If you must edit another file, say so under `## Issues Found` — it may collide with a parallel sub-task
 
-5. **SELF-REVIEW - Spawn Refactor Agent**:
-   - Use the Agent tool to spawn `spec-refactor-agent`
-   - Pass: feature name, list of files written/edited during this task, test command
-   - Wait for the agent to return its report
-   - If it reports test failures, stop and surface the failure before continuing
-   - Include the self-review findings in the final task summary
+5. **NO SELF-REVIEW**:
+   - Do not spawn `spec-refactor-agent`. `/kiro:spec-impl` runs one review per parent task (after all its `N.M` sub-tasks finish), over the union of their files
+   - Do not commit. The orchestrator commits once per parent task after that review
+   - Your job is to list every file written/edited in `## Changes Made` so the orchestrator can scope the review
 
-6. **MARK COMPLETE**:
-   - Update checkbox from `- [ ]` to `- [x]` in tasks.md
-
-7. **PRODUCTION READINESS — Auto-scan after final task**:
-   - After marking the last task complete (all tasks in tasks.md are `- [x]`), spawn a production readiness scan
-   - Use the Agent tool to spawn `validate-production-agent`
-   - Pass: feature name, summary of all files written/edited across all tasks
-   - Include the production readiness findings in the final report
-   - If CRITICAL issues found: list them prominently so the developer sees them before deploying
-   - If attestation items remain: list the human checklist for developer acknowledgment
-   - **Skip condition**: If tasks remain pending (partial execution via specific task numbers), skip this step entirely
+6. **DO NOT EDIT tasks.md**:
+   - Never tick checkboxes in tasks.md. The orchestrator ticks them when you return with tests passing — parallel agents writing one file lose each other's updates
+   - The orchestrator also runs the production-readiness scan once every task is done; do not spawn `validate-production-agent`
 
 ## Anti-Rationalization Check
 

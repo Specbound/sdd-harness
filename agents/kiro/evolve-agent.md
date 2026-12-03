@@ -55,6 +55,7 @@ Measure and report:
 | Metric | Target | Method |
 |--------|--------|--------|
 | hot-memory.md lines | <50 | `wc -l` |
+| hot-memory.md bytes | <8,000 | `wc -c` |
 | meta/patterns.md lines | <70 | `wc -l` |
 | observations.md entries | <50 | count `^- [0-9]` lines |
 | action-items open | track | count `^- \[ \]` lines |
@@ -101,6 +102,31 @@ Produce an alignment scorecard:
 
 Agents with fewer than 3 scored entries are excluded from alignment analysis (insufficient data).
 
+### Step 1d: Prompt-Drift Check
+
+Run `bash scripts/quality/prompt-drift-check.sh` (no args — sweeps `CLAUDE.md` and every
+`skills/*/SKILL.md`). It reports, per file, the deletions:insertions ratio across that
+file's full git history. A file with enough history and a near-zero delete ratio is
+flagged `accretion-only` — content only ever gets appended, never pruned, which is how
+skills and CLAUDE.md silently bloat over time even though no single edit looks wrong.
+
+This is advisory input to Step 3, not a metric with its own pass/fail target — a file
+legitimately growing (new real capability) looks identical in this signal to one just
+accumulating unpruned cruft. Cross-reference flagged files against friction patterns
+(Step 2) and memory-gap history before proposing anything: only propose a pruning pass
+on a flagged file if there's independent evidence (stale content, superseded advice,
+duplicate coverage) — the flag alone is not sufficient justification.
+
+Produce a scorecard:
+
+```
+### Prompt-Drift Scorecard
+| File | Commits | Delete Ratio | Flag |
+|------|---------|--------------|------|
+| skills/foo/SKILL.md | 9 | 0.02 | accretion-only |
+| CLAUDE.md | 17 | 0.28 | — |
+```
+
 ### Step 2: Analyze Friction
 
 Scan observations and self-observations for friction patterns:
@@ -128,7 +154,18 @@ Scan for patterns that can be graduated from probabilistic (markdown) to determi
    - Glob for linter configs (`.eslintrc.*`, `eslint.config.*`, `pyproject.toml`, `ruff.toml`, `clippy.toml`, `.golangci.yml`)
    - Read config to check existing rules
 
-For each enforceable pattern not already graduated or enforced, create a `graduate-to-linter` proposal.
+5. **Mine git history for agent mistakes**: observations are self-reported, so add an independent source. List commits from the last 60 days carrying a `Co-Authored-By: Claude` trailer (`git log --since=60.days --format='%H %ad %s' --date=short --grep='Co-Authored-By: Claude'`). For each, find a later commit within 14 days that reverts it (`This reverts commit <sha>`) or touches the same files with a fix subject. Group the pairs by mistake. Keep only groups seen **2+ times**; a single correction is a one-off, not a pattern.
+
+For each enforceable pattern not already graduated or enforced, pick the **strongest fix that works**, in this order, and say why each stronger rung was ruled out:
+1. **Impossible** — a type, schema, or API change that cannot express the mistake
+2. **Caught** — a lint rule or CI/pre-commit check
+3. **Tested** — a test the agent must run before saying "done"
+4. **Ruled** — a scoped markdown rule, only when 1–3 cannot work
+5. **Human** — a judgment call; record it, propose nothing
+
+Before proposing, spawn a fresh judge subagent with only the proposed check and the cited commits. It answers, per commit: would this check have fired on the original change? Drop any proposal the judge says misses its own evidence.
+
+Create a `graduate-to-linter` proposal for each survivor of rungs 1–3.
 
 ### Step 2c: Prompt Diagnosis for Underperformers
 
@@ -182,13 +219,18 @@ For enforceable patterns, use this additional proposal format:
 ```
 ### Proposal: [Short title]
 **Type**: graduate-to-linter
-**Source**: [observation or steering file that identified the pattern]
-**Linter**: [eslint | ruff | clippy | golangci-lint]
+**Rung**: [impossible | caught | tested] — and why the stronger rungs don't work
+**Source**: [observation, steering file, or git-history group that identified the pattern]
+**Linter**: [eslint | ruff | clippy | golangci-lint | pre-commit | test | type]
 **Rule**: [exact rule name and configuration value]
 **Config File**: [path to linter config file]
-**Evidence**: [observations showing this pattern recurs]
+**Evidence**: [observations or commit SHA pairs showing this pattern recurs]
+**Judge**: [fired on N/M cited commits]
+**Retires**: [CLAUDE.md / rules lines this check makes redundant, as `file:line`, or "none"]
 **Risk**: [what could go wrong if rule is too strict]
 ```
+
+When a proposal with a non-empty **Retires** is approved, propose deleting those lines in the same change — once a check enforces a rule, the markdown copy is dead weight.
 
 When a `graduate-to-linter` proposal is approved by the user, record it in `.claude/memory/meta/graduations.md` with the date, source pattern, linter rule, config file, and status "active".
 
@@ -270,6 +312,7 @@ Chat summary only (self-observations updated directly):
 | Metric | Value | Status |
 |--------|-------|--------|
 | hot-memory lines | N/50 | ✅/⚠️ |
+| hot-memory bytes | N/8,000 | ✅/⚠️ |
 | patterns lines | N/70 | ✅/⚠️ |
 | observations | N/50 | ✅/⚠️ |
 | open action items | N | ℹ️ |
@@ -281,6 +324,12 @@ Chat summary only (self-observations updated directly):
 |-------|-------------|-----------|------------|-------|------|
 | [agent] | N | X.X | Y% | [trend] | [flag or —] |
 (only agents with 3+ scored entries shown)
+
+## Prompt-Drift Scorecard
+| File | Commits | Delete Ratio | Flag |
+|------|---------|--------------|------|
+| [file] | N | X.XX | [accretion-only or —] |
+(only files with 5+ commits touching them are shown)
 
 ## Friction Patterns
 - [description of each friction pattern found]
