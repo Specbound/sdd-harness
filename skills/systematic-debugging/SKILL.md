@@ -190,6 +190,9 @@ Check the scheduled runner's PATH first; missing node/npx is a config fault, not
 ### ❌ Debugging the producer before the serving process
 Compare the server's start time with the data's first write; a cached render can explain "X never shows". (source: sdd-harness 2026-11-18 [debug])
 
+### ❌ Re-pointed identifier strands its old readers
+Changing a DSN or channel strands readers on the old target; check each reader after a cutover. (source: caresync-vercel 2026-11-24 [debug, escaped])
+
 ## Quick Reference
 
 | Phase | Key Activities | Success Criteria |
