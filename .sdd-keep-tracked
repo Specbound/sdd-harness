@@ -1,0 +1,4 @@
+# Paths install.sh / update.sh must never untrack or write harness content into.
+# Format: scripts/lib/project-gitignore.sh. This repo is the harness itself, and
+# CLAUDE.md is its shared, committed reference (see CLAUDE.md → Rules).
+CLAUDE.md
