@@ -157,6 +157,37 @@ PATH="$STUB:$PATH" FAKE_GN_VER=9.9.9 SDD_GITNEXUS_VERSION=9.9.9 bash "$RECON" --
 check "on-version -> no npm call" "0" "$(grep -c '^npm' "$ROOT/calls.log")"
 PATH="$STUB:$PATH" bash "$RECON" --global >/dev/null; check "--global exits 0" "0" "$?"
 
+echo "=== 11. .sdd-keep-tracked: block moved out of shared files ==="
+# Team repo: CLAUDE.md/AGENTS.md are committed without a block and shared with
+# people who have no index; `gitnexus analyze` then appended a block to both.
+P="$(make_proj kept no yes yes)"
+printf '# Agents\nteam rules\n' > "$P/AGENTS.md"
+printf 'CLAUDE.md\nAGENTS.md\n' > "$P/.sdd-keep-tracked"
+git -C "$P" init -q && git -C "$P" add CLAUDE.md AGENTS.md .sdd-keep-tracked \
+  && git -C "$P" -c user.name=t -c user.email=t@t commit -qm init
+cp "$P/CLAUDE.md" "$ROOT/kept-claude.md"; cp "$P/AGENTS.md" "$ROOT/kept-agents.md"
+printf '\n%s\n' "$BLOCK" >> "$P/CLAUDE.md"; printf '\n%s\n' "$BLOCK" >> "$P/AGENTS.md"
+bash "$RECON" "$P" >/dev/null
+check "CLAUDE.md back to committed bytes" "" "$(diff "$ROOT/kept-claude.md" "$P/CLAUDE.md")"
+check "AGENTS.md back to committed bytes" "" "$(diff "$ROOT/kept-agents.md" "$P/AGENTS.md")"
+check "block now in CLAUDE.local.md once" "1" "$(grep -c 'gitnexus:start' "$P/CLAUDE.local.md" 2>/dev/null)"
+check "relocated block is compacted"  "1" "$(grep -c '^Indexed as \*\*demo\*\*' "$P/CLAUDE.local.md" 2>/dev/null)"
+bash "$RECON" "$P" >/dev/null
+check "re-run: still one block"       "1" "$(grep -c 'gitnexus:start' "$P/CLAUDE.local.md")"
+
+# A block the team committed is the team's choice: left in place.
+P="$(make_proj kept-committed yes yes yes)"
+printf 'CLAUDE.md\n' > "$P/.sdd-keep-tracked"
+git -C "$P" init -q && git -C "$P" add CLAUDE.md && git -C "$P" -c user.name=t -c user.email=t@t commit -qm init
+bash "$RECON" "$P" >/dev/null
+check "committed block stays in CLAUDE.md" "1" "$(grep -c 'gitnexus:start' "$P/CLAUDE.md")"
+check "no CLAUDE.local.md created"      "no" "$([ -f "$P/CLAUDE.local.md" ] && echo yes || echo no)"
+
+# Not kept: untouched by relocation (existing behaviour).
+P="$(make_proj notkept yes yes yes)"
+bash "$RECON" "$P" >/dev/null
+check "unkept CLAUDE.md keeps its block" "1" "$(grep -c 'gitnexus:start' "$P/CLAUDE.md")"
+
 echo "=== 10. bad usage ==="
 bash "$RECON" 2>/dev/null; check "no args -> 2" "2" "$?"
 bash "$RECON" "$ROOT/does-not-exist" 2>/dev/null; check "bad dir -> 2" "2" "$?"

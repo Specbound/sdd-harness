@@ -191,6 +191,26 @@ sync "$P8" "$P7" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 1 ] && has "$P7/.claude/settings.json" "Stop||c-hook.sh" \
   && ok "one broken project does not stop the others" || fail "isolation" "rc=$rc"
 
+echo "== .sdd-keep-tracked lists .claude/settings.json"
+# A team repo shares settings.json with people who do not have .claude/hooks/;
+# hooks written there would fail for all of them on every event.
+P9="$TMP/kept"; new_project "$P9"; cp "$P9/.claude/settings.json" "$TMP/p9.json"
+printf '.claude/settings.json\n' > "$P9/.sdd-keep-tracked"
+L9="$P9/.claude/settings.local.json"
+sync "$P9" >/dev/null; rc=$?
+[ "$rc" -eq 0 ] && ok "kept: exits 0" || fail "kept: exits 0" "rc=$rc"
+cmp -s "$P9/.claude/settings.json" "$TMP/p9.json" && ok "kept: shared settings.json byte-identical" || fail "kept: shared untouched" "changed"
+has "$L9" "Stop||c-hook.sh" && ok "kept: missing hook lands in settings.local.json" || fail "kept: local gets c-hook" "$(hooks_of "$L9" 2>&1)"
+has "$L9" "PreToolUse|Bash|a-hook.sh" && fail "kept: shared hook duplicated into local" "a-hook" \
+  || ok "kept: hook the shared file registers is not duplicated"
+grep -q '"permissions"' "$L9" && ok "kept: new local file carries the template's other keys" || fail "kept: template keys" ""
+printf '{ "env": { "X": "1" } }\n' > "$TMP/p10-local.json"
+P10="$TMP/kept-local"; new_project "$P10"; printf '.claude/settings.json\n' > "$P10/.sdd-keep-tracked"
+cp "$TMP/p10-local.json" "$P10/.claude/settings.local.json"
+sync "$P10" >/dev/null
+grep -q '"X": "1"' "$P10/.claude/settings.local.json" && has "$P10/.claude/settings.local.json" "Stop||c-hook.sh" \
+  && ok "kept: existing settings.local.json keeps its keys and gains hooks" || fail "kept: existing local" ""
+
 echo
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

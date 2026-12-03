@@ -83,17 +83,24 @@ fi
 SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 MCP_HELPER="$SCRIPT_DIR/gitnexus-mcp.py"
 START_MARKER='<!-- gitnexus:start -->'
+# sdd_is_kept — the project's committed .sdd-keep-tracked opt-out.
+. "$SCRIPT_DIR/../lib/project-gitignore.sh"
 
 # Resolve which file actually holds the managed block. CLAUDE.md wins on a tie
 # (matches `npx gitnexus setup`'s default target); AGENTS.md is the fallback
-# for projects that relocated their conventions there.
-if grep -qF "$START_MARKER" "$PROJ/CLAUDE.md" 2>/dev/null; then
+# for projects that relocated their conventions there; CLAUDE.local.md is where
+# relocate_kept_blocks puts it for a project that shares CLAUDE.md / AGENTS.md.
+resolve_target() {
+  local f
   TARGET_MD="$PROJ/CLAUDE.md"
-elif grep -qF "$START_MARKER" "$PROJ/AGENTS.md" 2>/dev/null; then
-  TARGET_MD="$PROJ/AGENTS.md"
-else
-  TARGET_MD="$PROJ/CLAUDE.md"
-fi
+  for f in CLAUDE.md AGENTS.md CLAUDE.local.md; do
+    if grep -qF "$START_MARKER" "$PROJ/$f" 2>/dev/null; then
+      TARGET_MD="$PROJ/$f"
+      return 0
+    fi
+  done
+}
+resolve_target
 
 has_index() { [ -d "$PROJ/.gitnexus" ]; }
 
@@ -125,6 +132,34 @@ strip_block() {
       for (i = a; i <= NR; i++) print lines[i]
     }
   ' "$TARGET_MD" > "$tmp" && mv "$tmp" "$TARGET_MD"
+}
+
+# ── Keep the block out of files a team shares (.sdd-keep-tracked) ─────────────
+# `gitnexus analyze` writes its block into CLAUDE.md and AGENTS.md. When the
+# project's committed .sdd-keep-tracked lists one of them, that file reaches
+# people with no index and no MCP server, and the block would order them to
+# call tools that do not exist. Move it to CLAUDE.local.md — gitignored, and
+# loaded by Claude Code alongside CLAUDE.md. A block the committed copy already
+# carries is the team's own choice and stays where it is.
+relocate_kept_blocks() {
+  local f path saved="$TARGET_MD" local_md="$PROJ/CLAUDE.local.md"
+  for f in CLAUDE.md AGENTS.md; do
+    path="$PROJ/$f"
+    grep -qF "$START_MARKER" "$path" 2>/dev/null || continue
+    grep -qF '<!-- gitnexus:end -->' "$path" || continue   # unterminated: leave it
+    sdd_is_kept "$PROJ" "$f" || continue
+    git -C "$PROJ" show "HEAD:$f" 2>/dev/null | grep -qF "$START_MARKER" && continue
+    if ! grep -qF "$START_MARKER" "$local_md" 2>/dev/null; then
+      [ -s "$local_md" ] && printf '\n' >> "$local_md"
+      awk 'index($0, "<!-- gitnexus:start -->") { p = 1 }
+           p { print }
+           index($0, "<!-- gitnexus:end -->") { exit }' "$path" >> "$local_md"
+    fi
+    TARGET_MD="$path"
+    strip_block
+    echo "  GitNexus block moved from $f to CLAUDE.local.md ($f is in .sdd-keep-tracked)."
+  done
+  TARGET_MD="$saved"
 }
 
 # ── Repair skill paths inside the block ───────────────────────────────────────
@@ -302,6 +337,8 @@ case "$MODE" in
 esac
 
 # ── Default: reconcile CLAUDE.md against real state ───────────────────────────
+relocate_kept_blocks
+resolve_target
 has_block || exit 0
 
 # An index with no MCP server is recoverable — repair it rather than deleting a
@@ -313,10 +350,10 @@ fi
 
 if ! has_index; then
   strip_block
-  echo "  Removed dead GitNexus block from CLAUDE.md (no .gitnexus/ index)."
+  echo "  Removed dead GitNexus block from $(basename "$TARGET_MD") (no .gitnexus/ index)."
 elif ! has_mcp; then
   strip_block
-  echo "  Removed dead GitNexus block from CLAUDE.md (MCP server could not be wired)."
+  echo "  Removed dead GitNexus block from $(basename "$TARGET_MD") (MCP server could not be wired)."
 else
   compact_block
   fix_skill_paths

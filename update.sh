@@ -68,18 +68,21 @@ do_update() {
   echo "Updating: $proj  (OS: $SDD_OS)"
 
   # --- One-time cleanup: remove files misplaced by the old trailing-slash cp bug ---
+  # A name that is also a real .claude/ root dir is never removed: docs/skills/
+  # used to match here and wiped every project's own .claude/skills/ (team
+  # skills, GitNexus skills) on each update.
   # Script files that were dumped into .claude/ root instead of .claude/scripts/
   for item in "$HARNESS_DIR/scripts"/*; do
     [ -e "$item" ] || continue
     name="$(basename "$item")"
-    [ "$name" = "__pycache__" ] && continue
+    case "$name" in __pycache__|memory|hooks|skills|agents|commands|steering|rules) continue ;; esac
     rm -rf "$proj/.claude/$name"
   done
   # Doc subdirs that were dumped into .claude/ root instead of .claude/docs/
   for item in "$HARNESS_DIR/docs"/*/; do
     [ -d "$item" ] || continue
     name="$(basename "$item")"
-    case "$name" in memory|hooks) continue ;; esac  # legitimate .claude/ root dirs
+    case "$name" in memory|hooks|skills|agents|commands|steering|rules) continue ;; esac
     rm -rf "$proj/.claude/$name"
   done
   rm -rf "$proj/.claude/settings"  # was kiro/settings/ dumped at wrong level

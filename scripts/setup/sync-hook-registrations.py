@@ -26,7 +26,11 @@ project's first run there is no record, so every missing hook is added once; fro
 then on removals stick.
 
 Nothing is ever removed or reordered, the project's own hooks are untouched, and
-settings.local.json is not read or written. Run before wrap-hook-commands.py, which
+settings.local.json is not read or written — unless the project's committed
+.sdd-keep-tracked lists .claude/settings.json (a team repo sharing that file with
+people who do not run the harness). Then settings.json is only read, so hooks it
+already registers count as present, and every addition goes to settings.local.json
+instead, which Claude Code merges at runtime. Run before wrap-hook-commands.py, which
 routes the added commands through the run logger. Registrations are compared by
 script name, so wrapped and unwrapped forms of one hook count as the same hook.
 
@@ -53,6 +57,21 @@ SCRIPT_SUFFIXES = (".sh", ".py", ".js", ".cjs", ".mjs", ".ts")
 
 class SyncError(Exception):
     """A file this script must not guess its way past."""
+
+
+def is_kept(project, rel):
+    """True when the project's .sdd-keep-tracked lists rel, exactly or under a `dir/`.
+
+    Format and rationale: scripts/lib/project-gitignore.sh.
+    """
+    keep = project / ".sdd-keep-tracked"
+    if not keep.is_file():
+        return False
+    for line in keep.read_text(encoding="utf-8").splitlines():
+        entry = line.split("#", 1)[0].strip()
+        if entry and (rel == entry or (entry.endswith("/") and rel.startswith(entry))):
+            return True
+    return False
 
 
 def script_of(command):
@@ -122,16 +141,23 @@ def sync(project, template, dry_run):
     claude = project / ".claude"
     if not claude.is_dir():
         return [f"SKIP {project}: no .claude/ (run install.sh first)"]
-    settings_path = claude / "settings.json"
+    shared_path = claude / "settings.json"
+    shared_kept = is_kept(project, ".claude/settings.json")
+    settings_path = claude / "settings.local.json" if shared_kept else shared_path
     offers_path = claude / OFFERS_NAME
     hooks_dir = claude / "hooks"
 
     created = not settings_path.is_file()
     settings = json.loads(json.dumps(template)) if created else load_json(settings_path, "project settings")
+    if created and shared_kept:
+        # The loop below adds the template's hooks, skipping any the shared file has.
+        settings.pop("hooks", None)
     offers = load_offers(offers_path)
     first_run = offers is None
     offered = set(offers or ())
     present = {(e, m, s) for e, m, s, _ in iter_hooks(settings)}
+    if shared_kept and shared_path.is_file():
+        present |= {(e, m, s) for e, m, s, _ in iter_hooks(load_json(shared_path, "project settings"))}
     by_event = {}
     for e, m, s in present:
         by_event.setdefault((e, s), []).append(m)

@@ -24,7 +24,9 @@ Usage:
     wrap-hook-commands.py --unwrap <project_dir>     # restore the original commands
     wrap-hook-commands.py --dry-run <project_dir>
 
-Reads <project_dir>/.claude/settings.json and settings.local.json. Wraps nothing
+Reads <project_dir>/.claude/settings.json and settings.local.json, but never
+rewrites a settings.json the project's committed .sdd-keep-tracked lists — that
+file is shared with people who do not have the wrapper. Wraps nothing
 in a project whose .claude/hooks/_run-hook.sh is missing, since every wrapped
 hook would then fail. Idempotent. Exits 1 if any settings file is not valid JSON.
 """
@@ -45,6 +47,21 @@ SHELL_OPERATOR_CHARS = set("();<>|&")
 
 class SettingsError(Exception):
     """A settings file this script must not rewrite."""
+
+
+def is_kept(project, rel):
+    """True when the project's .sdd-keep-tracked lists rel, exactly or under a `dir/`.
+
+    Format and rationale: scripts/lib/project-gitignore.sh.
+    """
+    keep = project / ".sdd-keep-tracked"
+    if not keep.is_file():
+        return False
+    for line in keep.read_text(encoding="utf-8").splitlines():
+        entry = line.split("#", 1)[0].strip()
+        if entry and (rel == entry or (entry.endswith("/") and rel.startswith(entry))):
+            return True
+    return False
 
 
 def skip_reason(command):
@@ -116,6 +133,9 @@ def process(project, mode, dry_run):
     for name in SETTINGS_FILES:
         path = claude_dir / name
         if not path.is_file():
+            continue
+        if is_kept(project, f".claude/{name}"):
+            report.append(f"OK {path}: listed in .sdd-keep-tracked, not rewritten")
             continue
         try:
             settings = json.loads(path.read_text(encoding="utf-8"))

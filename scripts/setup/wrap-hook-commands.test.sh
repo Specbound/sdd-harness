@@ -134,6 +134,12 @@ P4="$TMP/dry"; new_project "$P4"; cp "$P4/.claude/settings.json" "$TMP/p4.json"
 python3 "$SCRIPT" --dry-run "$P4" | grep -q "^WOULD" && cmp -s "$P4/.claude/settings.json" "$TMP/p4.json" \
   && ok "--dry-run reports without writing" || fail "dry-run" "wrote or did not report"
 
+P5="$TMP/kept"; new_project "$P5"; printf '.claude/settings.json\n' > "$P5/.sdd-keep-tracked"
+cp "$P5/.claude/settings.json" "$TMP/p5.json"
+python3 "$SCRIPT" "$P5" >/dev/null; rc=$?
+[ "$rc" -eq 0 ] && cmp -s "$P5/.claude/settings.json" "$TMP/p5.json" \
+  && ok "settings.json in .sdd-keep-tracked → never rewritten" || fail "kept settings.json" "rc=$rc or file changed"
+
 echo
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

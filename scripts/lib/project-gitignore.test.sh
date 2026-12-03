@@ -104,9 +104,42 @@ ensure_gitignore "$proj5" > /dev/null   # re-run on an already-clean index must 
 check "re-run on untracked index is a no-op" "$(git -C "$proj5" diff --cached --name-only | wc -l | tr -d ' ')" "4"
 
 # --- Case 6: every harness tree the harness writes is in the list -------------
-for e in .claude/ specs/ CLAUDE.md AGENTS.md ERRORS.md .cursor/ .serena/ .gitnexus/ .worktrees/ .mcp.json; do
+for e in .claude/ specs/ CLAUDE.md CLAUDE.local.md AGENTS.md ERRORS.md .cursor/ .serena/ .gitnexus/ .worktrees/ .mcp.json; do
   check "entry declared: $e" "$(printf '%s\n' "${SDD_GITIGNORE_ENTRIES[@]}" | grep -cxF -- "$e")" "1"
 done
+
+# --- Case 7: .sdd-keep-tracked — a team repo's shared files stay tracked ------
+# A team repo shares CLAUDE.md / .claude/settings.json with people who do not
+# run the harness. Without the opt-out every install untracked them, and the
+# next commit deleted them for the whole team.
+proj7="$TMP/keep"
+mkdir -p "$proj7/.claude/skills/test-local" "$proj7/.claude/memory" "$proj7/src"
+printf 'app\n' > "$proj7/src/app.py"
+printf 'team\n' > "$proj7/CLAUDE.md"
+printf 'team\n' > "$proj7/AGENTS.md"
+printf '{}\n' > "$proj7/.claude/settings.json"
+printf 'skill\n' > "$proj7/.claude/skills/test-local/SKILL.md"
+printf 'note\n' > "$proj7/.claude/memory/hot-memory.md"
+printf '# shared with the team\nCLAUDE.md\n  .claude/settings.json  # trailing comment\n\n.claude/skills/test-local/\n' \
+  > "$proj7/.sdd-keep-tracked"
+git -C "$proj7" init -q
+git -C "$proj7" add -A
+git -C "$proj7" -c user.name=t -c user.email=t@t commit -qm init
+ensure_gitignore "$proj7" > /dev/null
+ensure_gitignore "$proj7" > /dev/null   # re-run: still kept, still no abort
+
+check "kept CLAUDE.md still tracked" "$(git -C "$proj7" ls-files -- CLAUDE.md)" "CLAUDE.md"
+check "kept settings.json still tracked" "$(git -C "$proj7" ls-files -- .claude/settings.json)" ".claude/settings.json"
+check "kept dir/ entry keeps its files" "$(git -C "$proj7" ls-files -- .claude/skills/)" ".claude/skills/test-local/SKILL.md"
+check "unkept AGENTS.md untracked" "$(git -C "$proj7" ls-files -- AGENTS.md | wc -l | tr -d ' ')" "0"
+check "unkept file under .claude/ untracked" "$(git -C "$proj7" ls-files -- .claude/memory/ | wc -l | tr -d ' ')" "0"
+check "kept entry gets no ignore line" "$(grep -cxF 'CLAUDE.md' "$proj7/.gitignore")" "0"
+check "unkept entry still ignored" "$(grep -cxF 'AGENTS.md' "$proj7/.gitignore")" "1"
+check ".claude/ still ignored for new files" "$(grep -cxF '.claude/' "$proj7/.gitignore")" "1"
+check "keep file itself stays tracked" "$(git -C "$proj7" ls-files -- .sdd-keep-tracked)" ".sdd-keep-tracked"
+check "sdd_is_kept: exact path" "$(sdd_is_kept "$proj7" .claude/settings.json && echo yes || echo no)" "yes"
+check "sdd_is_kept: prefix is not a dir entry" "$(sdd_is_kept "$proj7" CLAUDE.md.bak && echo yes || echo no)" "no"
+check "sdd_is_kept: no keep file" "$(sdd_is_kept "$proj5" CLAUDE.md && echo yes || echo no)" "no"
 
 echo ""
 if [ $FAIL -eq 0 ]; then
