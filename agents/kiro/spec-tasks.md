@@ -67,8 +67,9 @@ Generate implementation tasks for the feature based on approved requirements and
 - Map all requirements to tasks and list numeric requirement IDs only (comma-separated) without descriptive suffixes, parentheses, translations, or free-form labels
 - Ensure all design components included
 - Verify task progression is logical and incremental
+- Give every actionable task a `_Files:_` line (repo-relative paths it creates or modifies), even in sequential mode — `/kiro:spec-impl` uses it to prove two `(P)` sub-tasks don't collide
 - Apply `(P)` markers to tasks that satisfy parallel criteria when `!sequential`
-- Explicitly note dependencies preventing `(P)` when tasks appear parallel but are not safe
+- Explicitly note dependencies preventing `(P)` when tasks appear parallel but are not safe — including a test sub-task that exercises another pending sub-task's module
 - If sequential mode is true, omit `(P)` entirely
 - If existing tasks.md found, merge with new content
 
@@ -134,7 +135,7 @@ Provide brief summary in the language specified in spec.json:
 4. **Parallel Execution Groups** (omit if sequential mode or no `(P)` tasks):
    - List each safe parallel group: "Group A: tasks 1.1, 1.2, 1.3 — no shared writes"
    - Note the first sequential gate after each group
-   - This section lets users dispatch parallel `/kiro:spec-impl` invocations without reading the dependency chain
+   - `/kiro:spec-impl` runs these groups concurrently by itself (within one parent task); this section is for the human reviewing tasks.md
 5. **Next Action**: Review tasks and proceed when ready
 
 **Format**: Concise (under 200 words)
