@@ -65,7 +65,7 @@ chmod +x "$BIN/claude" "$BIN/uvx"
 run() { HOME="$H" PATH="$BIN:$PATH" SDD_SERENA_VERSION=9.9.9 bash "$RECON" "$@"; }
 new_home() { H="$ROOT/home-$1"; mkdir -p "$H"; : > "$H/calls.log"; }
 serena_args() { python3 -c "import json;print(' '.join(json.load(open('$H/.claude.json'))['mcpServers']['serena']['args']))"; }
-PINNED="--from serena-agent==9.9.9 serena start-mcp-server --context claude-code --open-web-dashboard False"
+PINNED="--from serena-agent==9.9.9 serena start-mcp-server --context claude-code --project-from-cwd --open-web-dashboard False"
 
 make_repo() {  # make_repo <name> <file>...
   local p="$ROOT/$1"; shift
@@ -103,6 +103,13 @@ new_home noflag
 echo '{"mcpServers":{"serena":{"type":"stdio","command":"uvx","args":["--from","serena-agent==9.9.9","serena","start-mcp-server","--context","claude-code"],"env":{}}}}' > "$H/.claude.json"
 run --global >/dev/null
 check "global: pinned but missing dashboard flag is fixed" "$PINNED" "$(serena_args)"
+
+# Without --project-from-cwd Serena starts with no active project, so every
+# get_diagnostics_for_file / find_referencing_symbols call fails.
+new_home nocwd
+echo '{"mcpServers":{"serena":{"type":"stdio","command":"uvx","args":["--from","serena-agent==9.9.9","serena","start-mcp-server","--context","claude-code","--open-web-dashboard","False"],"env":{}}}}' > "$H/.claude.json"
+run --global >/dev/null
+check "global: registration without --project-from-cwd is migrated" "$PINNED" "$(serena_args)"
 
 new_home absent
 echo '{"mcpServers":{}}' > "$H/.claude.json"

@@ -213,6 +213,12 @@ EOF
   if [ -n "$api_key_env" ]; then
     api_key="${!api_key_env:-}"
   fi
+  # The key normally lives only in jeff's env file (router-ctl.sh exports it
+  # to the worker at spawn); an interactive shell never has it, so probing
+  # without it reported a healthy jeff as "FAILED (HTTP 401)".
+  if [ -z "$api_key" ] && [ -f "$jeff_env" ]; then
+    api_key="$(grep '^JEFF_API_KEYS=' "$jeff_env" 2>/dev/null | head -1 | cut -d= -f2- | cut -d, -f1)"
+  fi
   if command -v curl >/dev/null 2>&1; then
     local payload='{"state": "test", "model": "jev-latest", "questions": {"check": {"type": "noul", "instructions": "test"}}}'
     for attempt in 1 2; do

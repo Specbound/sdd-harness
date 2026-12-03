@@ -63,7 +63,7 @@ PY
 }
 
 desired_global_args() {
-  echo "--from $SERENA_FROM serena start-mcp-server --context claude-code --open-web-dashboard False"
+  echo "--from $SERENA_FROM serena start-mcp-server --context claude-code --project-from-cwd --open-web-dashboard False"
 }
 
 global_ok() {
@@ -91,13 +91,13 @@ reconcile_global() {
   fi
   if ! command -v claude >/dev/null 2>&1; then
     echo "  WARNING: claude CLI not found — register Serena manually:"
-    echo "    claude mcp add serena --scope user -- uvx --from $SERENA_FROM serena start-mcp-server --context claude-code --open-web-dashboard False"
+    echo "    claude mcp add serena --scope user -- uvx --from $SERENA_FROM serena start-mcp-server --context claude-code --project-from-cwd --open-web-dashboard False"
     return 0
   fi
   if [ "$cur" != "ABSENT" ]; then
     claude mcp remove serena --scope user >/dev/null 2>&1 || true
   fi
-  if claude mcp add serena --scope user -- uvx --from "$SERENA_FROM" serena start-mcp-server --context claude-code --open-web-dashboard False >/dev/null 2>&1; then
+  if claude mcp add serena --scope user -- uvx --from "$SERENA_FROM" serena start-mcp-server --context claude-code --project-from-cwd --open-web-dashboard False >/dev/null 2>&1; then
     if [ "$cur" = "ABSENT" ]; then
       echo "  Serena MCP server registered (user scope, $SERENA_FROM)."
     else
@@ -106,7 +106,7 @@ reconcile_global() {
     echo "  Restart Claude Code sessions (or /mcp → reconnect) to pick it up."
   else
     echo "  WARNING: 'claude mcp add serena' failed — register it manually:"
-    echo "    claude mcp add serena --scope user -- uvx --from $SERENA_FROM serena start-mcp-server --context claude-code --open-web-dashboard False"
+    echo "    claude mcp add serena --scope user -- uvx --from $SERENA_FROM serena start-mcp-server --context claude-code --project-from-cwd --open-web-dashboard False"
   fi
   return 0
 }

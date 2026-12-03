@@ -277,6 +277,22 @@ check "C2: FAILURES is 0" "0" "$(failures_from "$outC2")"
 check_contains "C2: classify probed the env-file port" "$(cat "$CALLS_LOG")" "127.0.0.1:8797/v1/systemone"
 unset FAKE_LISTEN_ADDR
 
+# Scenario C3 — the bearer key exists only in jeff's env file (the normal
+# case: the shell never exports JEFF_API_KEY). The probe must send it, or a
+# healthy jeff answers 401 and is reported FAILED.
+echo "== Scenario C3: key read from jeff's env file =="
+new_home c3
+write_router_toml "jeff" "http://127.0.0.1:8797" "JEFF_API_KEY"
+write_model
+mkdir -p "$H/.sdd-router/jeff"
+printf 'JEFF_PORT=8797\nJEFF_API_KEYS=filekey123\n' > "$H/.sdd-router/jeff/.jeff-service.env"
+FAKE_LISTEN_ADDR="127.0.0.1:8797"
+FAKE_CURL_CODE="200"
+outC3="$(JEFF_API_KEY="" run_classifier)"
+check "C3: FAILURES is 0" "0" "$(failures_from "$outC3")"
+check_contains "C3: probe sent the env-file key" "$(cat "$CALLS_LOG")" "Bearer filekey123"
+unset FAKE_LISTEN_ADDR
+
 # ──────────────────────────────────────────────────────────────────────────
 # Scenario D — backend != jeff -> skipped, not failed.
 # ──────────────────────────────────────────────────────────────────────────

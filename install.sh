@@ -688,6 +688,11 @@ install_project() {
     echo "  Registered in $HARNESS_DIR/projects.txt"
   fi
 
+  # --- Serena per-project language list (same step update.sh runs) ---
+  # .serena/ is gitignored and Serena's auto-detection can drop Python, which
+  # silently breaks the Risk Gate's Python row. Adds missing languages only.
+  bash "$HARNESS_DIR/scripts/setup/serena-reconcile.sh" "$PROJECT_DIR" || true
+
   # --- opt: GitNexus integration (per-project) ---
   if [ "$WITH_GITNEXUS" = true ]; then
     echo ""
@@ -990,6 +995,13 @@ install_globals() {
     bash "$HARNESS_DIR/scripts/setup/jeff-setup.sh" || \
       echo "  WARNING: setup/jeff-setup.sh returned non-zero — the router will not route until it succeeds: bash $HARNESS_DIR/scripts/setup/jeff-setup.sh"
   fi
+
+  # --- Serena MCP registration (user scope, pinned, --project-from-cwd) ---
+  # Was update.sh-only, so a first install kept an unpinned launch or one with
+  # no active project — every Serena call then failed with "No active project".
+  echo ""
+  echo "Reconciling Serena MCP registration..."
+  bash "$HARNESS_DIR/scripts/setup/serena-reconcile.sh" --global || true
 
   # --- Model router (sentinel + worker services) ---
   echo ""
